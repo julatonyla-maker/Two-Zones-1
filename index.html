@@ -123,7 +123,7 @@
         </label>
         <p class="small" id="jerr" style="color:var(--them);margin:0 0 8px" aria-live="polite"></p>
         <button id="go">Log in</button>
-        <p class="sub small" style="margin:12px 0 0">Your room is locked by the code and passcode together. Share both with your partner and use them again any time to get back to your memories. Both of you also need to be signed in to Claude and invited to this page.</p>
+        <p class="sub small" style="margin:12px 0 0">Your room is locked by the code and passcode together. Share both with your partner and use them again any time to get back to your memories.</p>
       </div>
 
       <!-- 5b. THE ROOM (hidden until you log in) -->
@@ -268,7 +268,7 @@
         <section id="s-mem" hidden>
           <div class="card">
             <h2>Memories</h2>
-            <p class="small sub">Everything you do together is saved automatically under your room code. Log in with the same code and passcode any time to come back.</p>
+            <p class="small sub">Everything you do together is saved on your device and shared with your partner whenever you are both online. Log in with the same code and passcode any time to come back.</p>
             <div id="ml"></div>
           </div>
         </section>
@@ -280,6 +280,8 @@
   <!-- 6. FOOTER -->
   <footer>Two Zones, made for couples who miss each other.</footer>
 
+  <!-- Free online connection between you and your partner (no account needed) -->
+  <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="script.js"></script>
 </body>
 </html>

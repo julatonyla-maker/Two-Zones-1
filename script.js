@@ -220,6 +220,146 @@ function receivePiece(buffers, data, maxPieces, onDone) {
 }
 
 
+/* ---------- 3B. ONLINE SYNC (connects the two of you over the internet) ---------- */
+/* Uses PeerJS (free, no account). Your room code + passcode become a secret id,
+   so the two devices that type the SAME code + passcode find each other. */
+
+function createRoom(key) {
+  const handlers = {};         // message type -> functions waiting for it
+  const peerListeners = [];    // called when your partner joins or leaves
+  const connectListeners = []; // called each time the connection opens
+  const baseId = 'twozones-' + key;
+  let peer = null, conn = null, mySlot = 0, status = 'connecting';
+
+  function setStatus(next) {
+    status = next;
+    peerListeners.forEach(f => { try { f(); } catch (e) {} });
+  }
+
+  function dispatch(type, data) {
+    (handlers[type] || []).forEach(f => { try { f({ isMe: false, data }); } catch (e) {} });
+  }
+
+  // Start using a connection to your partner
+  function attach(connection) {
+    if (conn && conn.open && conn !== connection) { try { connection.close(); } catch (e) {} return; }
+    conn = connection;
+    const opened = () => { setStatus('together'); connectListeners.forEach(f => { try { f(); } catch (e) {} }); };
+    connection.on('open', opened);
+    if (connection.open) opened();
+    connection.on('data', msg => { if (msg && typeof msg.t === 'string') dispatch(msg.t, msg.d || {}); });
+    connection.on('close', () => { if (conn === connection) { conn = null; setStatus('waiting'); } });
+    connection.on('error', () => {});
+  }
+
+  // Person in slot 2 calls slot 1 (slot 1 just waits for the call)
+  function dial() {
+    if (mySlot !== 2 || !peer || peer.destroyed || !peer.open || (conn && conn.open)) return;
+    try { if (conn) conn.close(); } catch (e) {}
+    conn = null;
+    attach(peer.connect(baseId + '-1', { reliable: true }));
+  }
+
+  // Take slot 1 if free, otherwise slot 2
+  function start(slot) {
+    if (typeof Peer === 'undefined') { setStatus('error'); return; }   // library did not load
+    mySlot = slot;
+    peer = new Peer(baseId + '-' + slot);
+    const me = peer;
+    me.on('open', () => { setStatus('waiting'); dial(); });
+    me.on('connection', attach);
+    me.on('disconnected', () => { try { me.reconnect(); } catch (e) {} });
+    me.on('error', err => {
+      if (err.type === 'unavailable-id') {          // that slot is taken: try the other one
+        try { me.destroy(); } catch (e) {}
+        if (slot === 1) start(2); else setTimeout(() => start(1), 3000);
+      } else if (err.type === 'peer-unavailable') { // partner not online yet (dial retries)
+        conn = null;
+      } else {                                       // network problem: try again soon
+        setStatus('error');
+        try { me.destroy(); } catch (e) {}
+        setTimeout(() => start(1), 5000);
+      }
+    });
+  }
+
+  setInterval(dial, 4000);   // keep calling until your partner picks up
+  start(1);
+
+  return {
+    emit(type, data) {
+      try { if (conn && conn.open) conn.send({ t: type, d: data }); } catch (e) {}
+      return Promise.resolve();
+    },
+    on(type, fn) { (handlers[type] = handlers[type] || []).push(fn); },
+    peers() { return conn && conn.open ? ['me', 'partner'] : ['me']; },
+    onPeers(fn) { peerListeners.push(fn); },
+    onConnect(fn) { connectListeners.push(fn); },
+    get status() { return status; }
+  };
+}
+
+/* Saved moments live on each device (localStorage) and are shared with your
+   partner whenever you are both online. */
+function createMemoryStore(roomKey, room) {
+  const storageKey = 'zz-mem-' + roomKey;
+  const watchers = [];
+  let items = [];
+  try { items = JSON.parse(localStorage.getItem(storageKey) || '[]'); } catch (e) {}
+  if (!Array.isArray(items)) items = [];
+
+  function persist() {
+    items.sort((a, b) => b.t - a.t);
+    items = items.slice(0, 150);
+    for (;;) {   // if the phone storage is full, drop the oldest memory and retry
+      try { localStorage.setItem(storageKey, JSON.stringify(items)); return; }
+      catch (e) { if (!items.length) return; items.pop(); }
+    }
+  }
+
+  // Clean a memory that came from your partner (never trust incoming data)
+  function cleanRecord(r) {
+    if (!r || typeof r !== 'object') return null;
+    const record = { id: trim(r.id, 30), k: trim(r.k, 12), t: +r.t || Date.now(), by: trim(r.by, 24), text: trim(r.text, 300) };
+    if (r.u) record.u = trim(r.u, 300);
+    if (typeof r.img === 'string' && r.img.length < 400000 && isJpegDataUrl(r.img)) record.img = r.img;
+    return record.id ? record : null;
+  }
+
+  function put(record) {
+    if (!record || items.some(x => x.id === record.id)) return false;
+    items.push(record);
+    persist();
+    watchers.forEach(f => f(items.slice()));
+    return true;
+  }
+
+  // Sync with partner: swap lists of ids, then request the ones we are missing
+  room.onConnect(() => room.emit('memids', { ids: items.map(x => x.id) }));
+  room.on('memids', m => {
+    const theirs = Array.isArray(m.data.ids) ? m.data.ids.map(String) : [];
+    const have = items.map(x => x.id);
+    const need = theirs.filter(id => !have.includes(id)).slice(0, 150);
+    if (need.length) room.emit('memreq', { ids: need });
+  });
+  room.on('memreq', m => {
+    (Array.isArray(m.data.ids) ? m.data.ids : []).forEach(id => {
+      const record = items.find(x => x.id === id);
+      if (record) room.emit('memrec', record);
+    });
+  });
+  room.on('memrec', m => put(cleanRecord(m.data)));
+
+  return {
+    add(record) {
+      const full = Object.assign({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7) }, record);
+      if (put(full)) room.emit('memrec', full);
+    },
+    watch(callback) { watchers.push(callback); callback(items.slice()); }
+  };
+}
+
+
 /* ---------- 4. PAGE LOOK (theme, animations, tabs) ---------- */
 
 const prefersReducedMotion = matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -322,11 +462,12 @@ function updateClocks() {
 }
 
 function updateStatus() {
-  let people = 1;
-  try { people = room ? room.peers().length : 1; } catch (e) {}
-  $('#stat').textContent = !room ? 'Offline mode: games work, syncing is off.'
-                         : people > 1 ? 'Together now'
-                         : 'Waiting for your partner to join';
+  $('#stat').textContent =
+    !room                      ? 'Offline'
+    : room.status === 'error'    ? 'Can’t reach the sync server. Retrying…'
+    : room.status === 'together' ? 'Together now'
+    : room.status === 'waiting'  ? 'Waiting for your partner to join'
+    : 'Connecting…';
 }
 
 // Tell your partner who you are
@@ -373,11 +514,8 @@ async function enterRoom(savedLogin) {
   $('#yn').textContent = me.name;
   $('#who').textContent = 'Logged in as ' + me.name;
 
-  // Connect to the live room (if this fails we simply run offline)
-  try {
-    const roomTool = await claude.use('room');
-    if (roomTool) room = await roomTool.join('zz-' + key);
-  } catch (e) { room = null; }
+  // Connect online. Same code + passcode on both devices = same room.
+  room = createRoom(key);
 
   listenToPartner();
   drawBoard();
@@ -414,6 +552,7 @@ $('#go').addEventListener('click', () => {
 
 function listenToPartner() {
   try { room && room.onPeers(updateStatus); } catch (e) {}
+  room.onConnect(() => { sayHi(); send('hello'); });   // runs every time your partner connects
 
   // Partner just arrived: introduce ourselves and share the game board
   listen('hello', () => { sayHi(); sendBoard(); });
@@ -908,15 +1047,15 @@ $('#svs').onclick = () => {   // Save to gallery
   if (haveAllMyShots()) { saveStrip(); $('#cmsg').textContent = 'Saved to your gallery.'; }
 };
 
-$('#dls').onclick = async () => {   // Download strip
-  let downloads = null;
-  try { downloads = await claude.use('downloads'); } catch (e) {}
-  if (!downloads) {
-    $('#cmsg').textContent = 'Downloads aren’t available here. Screenshot the strip instead.';
-    return;
-  }
+$('#dls').onclick = () => {   // Download strip
   $('#strip').toBlob(blob => {
-    downloads.save({ filename: 'two-zones-strip.jpg', data: blob }).catch(() => {});
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'two-zones-strip.jpg';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }, 'image/jpeg', 0.92);
 };
 
@@ -925,13 +1064,10 @@ $('#dls').onclick = async () => {   // Download strip
 
 const isJpegDataUrl = text => /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(text || '');
 
-// Save one moment to the database (kind: 'game', 'q', 'movie', 'chat', 'pic', 'strip')
+// Save one moment (kind: 'game', 'q', 'movie', 'chat', 'pic', 'strip')
 function saveMemory(kind, text, extra) {
-  if (!db || !roomKey) return;
-  try {
-    const record = Object.assign({ k: kind, t: Date.now(), by: me.name, text: trim(text, 300) }, extra || {});
-    db.collection('rooms/' + roomKey + '/mem').add(record).catch(() => {});
-  } catch (e) {}
+  if (!db) return;
+  try { db.add(Object.assign({ k: kind, t: Date.now(), by: me.name, text: trim(text, 300) }, extra || {})); } catch (e) {}
 }
 
 // Draw the Memories tab list (chat messages are not shown here)
@@ -1001,35 +1137,27 @@ function renderGallery(items) {
   });
 }
 
-// Connect to the database and keep the Memories list live
-async function loadMemories(key) {
+// Open the memory store and keep the Memories list live
+function loadMemories(key) {
   roomKey = key.replace(/[^a-z0-9_-]/g, '-');
-  try {
-    const database = await claude.use('db');
-    if (!database) {
-      $('#wb').textContent = 'Saving is off. Sign in to Claude to keep your memories.';
-      return;
-    }
-    db = database;
+  db = createMemoryStore(roomKey, room);
 
-    let firstLoad = true;
-    db.collection('rooms/' + roomKey + '/mem').orderBy('t', 'desc').limit(150).onSnapshot(snapshot => {
-      const items = snapshot.docs.map(doc => doc.data());
-      renderMemories(items);
+  let firstLoad = true;
+  db.watch(items => {
+    renderMemories(items);
 
-      if (firstLoad) {
-        firstLoad = false;
-        const count = items.filter(x => x.k !== 'chat').length;
-        if (items.length) {
-          $('#wb').textContent = 'Welcome back! ' + count + ' saved moment' + (count === 1 ? '' : 's') + ' from your time together.';
-        }
-        // Restore the last 40 chat messages (oldest first)
-        items.filter(x => x.k === 'chat').slice(0, 40).reverse().forEach(x => {
-          addLogLine($('#cl'), x.by === me.name ? 'You' : trim(x.by, 24), trim(x.text, 300));
-        });
+    if (firstLoad) {
+      firstLoad = false;
+      const count = items.filter(x => x.k !== 'chat').length;
+      if (items.length) {
+        $('#wb').textContent = 'Welcome back! ' + count + ' saved moment' + (count === 1 ? '' : 's') + ' from your time together.';
       }
-    }, () => {});
-  } catch (e) {}
+      // Restore the last 40 chat messages (oldest first)
+      items.filter(x => x.k === 'chat').slice(0, 40).reverse().forEach(x => {
+        addLogLine($('#cl'), x.by === me.name ? 'You' : trim(x.by, 24), trim(x.text, 300));
+      });
+    }
+  });
 }
 
 
