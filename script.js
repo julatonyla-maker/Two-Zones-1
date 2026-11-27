@@ -578,15 +578,22 @@ function listenToPartner() {
   // Question card
   listen('q', data => { $('#qq').textContent = QUESTIONS[+data.i] || ''; });
 
-  // Watch: countdown started
+  // Watch: countdown started (the video then starts by itself)
   listen('count', data => { $('#mt').value = trim(data.t, 60); startCountdown(); });
 
-  // Watch: partner picked a title/link
+  // Watch: partner loaded a video (or picked a file from their device)
   listen('watch', data => {
-    $('#mt').value = trim(data.t, 60);
-    $('#mu').value = safeUrl(trim(data.u, 300));
-    showWatchPick(trim(data.t, 60), data.u, partnerName());
+    const title = trim(data.t, 60);
+    const link = trim(data.u, 300);
+    $('#mt').value = title;
+    $('#mu').value = link;
+    const src = parseWatchLink(link);
+    if (src) setWatchSource(src);
+    showWatchPick(title, link, partnerName(), trim(data.f, 120));
   });
+
+  // Watch: partner pressed play / pause / skipped
+  listen('wctl', data => applyRemoteWatch(data));
 
   // Watch: emoji reaction
   listen('react', data => addLogLine($('#wl'), partnerName(), trim(data.e, 20), true));
@@ -707,53 +714,266 @@ $('#dq').onclick = () => {
 
 
 /* ---------- 10. WATCH TOGETHER ---------- */
+/* The video plays INSIDE this page (YouTube player, .mp4/.webm link, or a file
+   from your device). Countdown ends -> it starts on both screens. */
+
+let watchSrc = null;        // {type:'yt', id} or {type:'vid', u, name?, local?} or {type:'netflix', u}
+let ytPlayer = null;
+let ytApiPromise = null;
+let ytPoll = null;
+let ytLastTime = 0;
+let remoteUntil = 0;        // while Date.now() < this, changes came from the partner (do not echo)
+let watchToken = 0;         // bumps every time a new video is loaded
+
+// Work out what kind of link this is. Returns null if it can't be played here.
+function parseWatchLink(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'https:') return null;
+    const host = u.hostname.replace(/^(www|m)\./, '');
+    if (host === 'youtu.be') {
+      const id = u.pathname.slice(1, 12);
+      return /^[\w-]{11}$/.test(id) ? { type: 'yt', id } : null;
+    }
+    if (host === 'youtube.com' || host === 'music.youtube.com') {
+      let id = u.searchParams.get('v') || '';
+      const m = u.pathname.match(/^\/(embed|shorts|live|v)\/([\w-]{11})/);
+      if (m) id = m[2];
+      return /^[\w-]{11}$/.test(id) ? { type: 'yt', id } : null;
+    }
+    if (/(^|\.)netflix\.com$/.test(host)) return { type: 'netflix', u: u.href };
+    if (/\.(mp4|webm|ogv|ogg|mov|m4v)$/i.test(u.pathname)) return { type: 'vid', u: u.href };
+  } catch (e) {}
+  return null;
+}
+
+function loadYouTubeApi() {
+  if (window.YT && YT.Player) return Promise.resolve();
+  if (ytApiPromise) return ytApiPromise;
+  ytApiPromise = new Promise(resolve => {
+    window.onYouTubeIframeAPIReady = () => resolve();
+    const tag = document.createElement('script');
+    tag.src = 'https://www.youtube.com/iframe_api';
+    tag.onerror = () => { ytApiPromise = null; resolve(); };
+    document.head.append(tag);
+  });
+  return ytApiPromise;
+}
+
+function watchMsg(text) { $('#wp').textContent = text; }
+
+// Tell the partner what I just did with the player
+function sendWatchCtl(action) {
+  if (Date.now() < remoteUntil) return;      // that change came from them
+  send('wctl', { a: action, t: watchTime() });
+}
+
+function watchTime() {
+  try { return watchSrc.type === 'yt' ? ytPlayer.getCurrentTime() : $('#wv').currentTime; }
+  catch (e) { return 0; }
+}
+
+function watchSeek(t) {
+  try {
+    if (watchSrc.type === 'yt') ytPlayer.seekTo(t, true);
+    else $('#wv').currentTime = t;
+  } catch (e) {}
+}
+
+function watchPause() {
+  try { watchSrc.type === 'yt' ? ytPlayer.pauseVideo() : $('#wv').pause(); } catch (e) {}
+}
+
+function watchPlay() {
+  try {
+    if (watchSrc.type === 'yt') {
+      ytPlayer.playVideo();
+    } else {
+      const p = $('#wv').play();
+      if (p && p.catch) p.catch(() => {});
+    }
+  } catch (e) { return; }
+  // Some browsers block auto-play. If nothing started, ask for one tap.
+  const token = watchToken;
+  setTimeout(() => {
+    if (token !== watchToken) return;
+    let playing = false;
+    try {
+      playing = watchSrc.type === 'yt' ? ytPlayer.getPlayerState() === 1 : !$('#wv').paused;
+    } catch (e) {}
+    if (!playing) watchMsg('Your browser needs one tap: press ▶ on the video.');
+  }, 1800);
+}
+
+// The partner pressed play / pause / skipped
+function applyRemoteWatch(data) {
+  if (!watchSrc || watchSrc.type === 'netflix') return;
+  const t = Number(data.t) || 0;
+  remoteUntil = Date.now() + 1500;
+  if (Math.abs(watchTime() - t) > 1.5) watchSeek(t);
+  if (data.a === 'play') watchPlay();
+  else if (data.a === 'pause') watchPause();
+}
+
+// Remove the old player
+function stopWatch() {
+  watchToken++;
+  clearInterval(ytPoll);
+  try { ytPlayer && ytPlayer.destroy(); } catch (e) {}
+  ytPlayer = null;
+  $('#ytwrap').textContent = '';
+  const vid = $('#wv');
+  vid.pause();
+  vid.removeAttribute('src');
+  vid.load();
+}
+
+// Put a video on the stage (the movie plays here, on the website)
+async function setWatchSource(src) {
+  stopWatch();
+  watchSrc = src;
+  const stage = $('#stage'), vid = $('#wv'), wrap = $('#ytwrap');
+  if (!src || src.type === 'netflix') { stage.hidden = true; return; }
+  const token = watchToken;
+  stage.hidden = false;
+
+  if (src.type === 'vid') {
+    wrap.hidden = true;
+    vid.hidden = false;
+    vid.src = src.u;
+    vid.load();
+    return;
+  }
+
+  // YouTube
+  vid.hidden = true;
+  wrap.hidden = false;
+  await loadYouTubeApi();
+  if (token !== watchToken) return;                       // a newer video replaced this one
+  if (!(window.YT && YT.Player)) { watchMsg('YouTube could not load. Check your connection.'); return; }
+
+  const holder = document.createElement('div');
+  wrap.append(holder);
+  ytPlayer = new YT.Player(holder, {
+    videoId: src.id,
+    width: '100%',
+    height: '100%',
+    playerVars: { playsinline: 1, rel: 0, modestbranding: 1 },
+    events: {
+      onStateChange: e => {
+        if (e.data === 1) sendWatchCtl('play');
+        else if (e.data === 2) sendWatchCtl('pause');
+      },
+      onError: () => watchMsg('YouTube would not play this video here (the owner may have blocked embedding). Try another link.')
+    }
+  });
+
+  // YouTube has no "skipped" event, so notice big jumps in the time
+  ytLastTime = 0;
+  ytPoll = setInterval(() => {
+    try {
+      const now = ytPlayer.getCurrentTime();
+      const playing = ytPlayer.getPlayerState() === 1;
+      const expected = ytLastTime + (playing ? 1 : 0);
+      if (Math.abs(now - expected) > 2) sendWatchCtl(playing ? 'play' : 'pause');
+      ytLastTime = now;
+    } catch (e) {}
+  }, 1000);
+}
+
+// Keep the two <video> players in sync (set up once)
+['play', 'pause', 'seeked'].forEach(name => {
+  $('#wv').addEventListener(name, () => {
+    const v = $('#wv');
+    sendWatchCtl(name === 'seeked' ? (v.paused ? 'pause' : 'play') : name);
+  });
+});
 
 function startCountdown() {
   clearInterval(countdownTimer);
   let seconds = 5;
   const tick = () => {
-    $('#cd').textContent = seconds > 0 ? seconds : 'Press play ▶';
-    if (seconds-- < 0) clearInterval(countdownTimer);
+    if (seconds > 0) {
+      $('#cd').textContent = seconds;
+    } else if (seconds === 0) {
+      $('#cd').textContent = 'Playing ▶';
+      if (watchSrc && watchSrc.type !== 'netflix') {
+        remoteUntil = Date.now() + 1500;     // both sides start on their own; do not echo
+        watchSeek(0);
+        watchPlay();
+      } else {
+        $('#cd').textContent = 'Press play ▶';
+      }
+    } else {
+      $('#cd').textContent = '';
+      clearInterval(countdownTimer);
+    }
+    seconds--;
   };
   tick();
   countdownTimer = setInterval(tick, 1000);
 }
 
-// Show "<who> picked: <title>" with an "Open on ..." button
-function showWatchPick(title, url, who) {
+// Show "<who> loaded: <title>" and any extra help
+function showWatchPick(title, url, who, fileName) {
   const box = $('#wp');
   box.textContent = '';
-  const link = safeUrl(trim(url, 300));
-  box.append(who + ' picked: ' + (title || 'a video') + '. ');
-  if (link) {
+  const src = parseWatchLink(url);
+  if (fileName && !src) {
+    box.append(who + ' picked the file "' + fileName + '". Pick the same file on your device: ');
+    const b = document.createElement('button');
+    b.className = 'alt';
+    b.textContent = 'Pick a video file';
+    b.onclick = () => $('#wf').click();
+    box.append(b);
+    return;
+  }
+  box.append(who + ' loaded: ' + (title || 'a video') + '. ');
+  if (src && src.type === 'netflix') {
+    box.append('Netflix can’t play inside this page. ');
     const a = document.createElement('a');
-    a.href = link;
+    a.href = src.u;
     a.target = '_blank';
     a.rel = 'noopener noreferrer';
     a.className = 'cta sm';
-    a.textContent = 'Open on ' + platformName(link);
+    a.textContent = 'Open on Netflix';
     box.append(a);
   }
 }
 
-$('#sw').onclick = () => {   // Share with partner
+$('#sw').onclick = () => {   // Load for both of us
   const title = $('#mt').value.trim();
   const typed = $('#mu').value.trim();
-  const url = safeUrl(typed);
-  if (typed && !url) {
-    $('#wp').textContent = 'Paste a full https link from YouTube or Netflix.';
+  const src = parseWatchLink(typed);
+  if (!src) {
+    watchMsg('Paste a full https link: a YouTube link or a direct .mp4 / .webm link. Or pick a video file.');
     return;
   }
-  showWatchPick(title, url, 'You');
-  send('watch', { t: title, u: url });
+  setWatchSource(src);
+  showWatchPick(title, typed, 'You');
+  send('watch', { t: title, u: typed });
+};
+
+// Play a video file from this device (your partner picks the same file)
+$('#wfb').onclick = () => $('#wf').click();
+$('#wf').onchange = () => {
+  const file = $('#wf').files[0];
+  if (!file) return;
+  if (!$('#mt').value.trim()) $('#mt').value = file.name.replace(/\.[^.]+$/, '').slice(0, 60);
+  $('#mu').value = '';
+  setWatchSource({ type: 'vid', u: URL.createObjectURL(file), local: true, name: file.name });
+  watchMsg('Loaded "' + file.name + '". Ask your partner to pick the same file, then start the countdown.');
+  send('watch', { t: $('#mt').value.trim(), u: '', f: file.name });
+  $('#wf').value = '';
 };
 
 $('#sc').onclick = () => {   // Start 5-second countdown
   const title = $('#mt').value.trim();
-  const url = safeUrl($('#mu').value.trim());
+  const url = $('#mu').value.trim();
+  if (!watchSrc) watchMsg('Load a video first, so it can start when the countdown ends.');
   send('count', { t: title });
   startCountdown();
-  saveMemory('movie', title || 'Movie night', url ? { u: url } : {});
+  saveMemory('movie', title || 'Movie night', parseWatchLink(url) ? { u: url } : {});
 };
 
 addButtons($('#rx'), REACTIONS, (button, emoji) => {

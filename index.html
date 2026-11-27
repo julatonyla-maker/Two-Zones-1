@@ -181,22 +181,31 @@
         <!-- TAB: WATCH -->
         <section id="s-watch" hidden>
           <div class="card">
-            <h2>Press play together</h2>
+            <h2>Watch together</h2>
+
+            <!-- THE PLAYER: the movie plays right here on the website -->
+            <div class="stage" id="stage" hidden>
+              <div id="ytwrap"></div>
+              <video id="wv" controls playsinline hidden></video>
+            </div>
+            <div class="cd" id="cd" aria-live="polite"></div>
+            <div class="bar">
+              <button id="sc">Start 5-second countdown</button>
+              <button class="alt" id="wfb">Pick a video file</button>
+              <input type="file" id="wf" accept="video/*" hidden>
+            </div>
+            <div class="small" id="wp" style="margin-bottom:8px"></div>
+
             <label>What are you watching?
               <input id="mt" maxlength="60" placeholder="Movie or show title">
             </label>
-            <label>YouTube or Netflix link
+            <label>Video link (YouTube or a direct .mp4 / .webm link)
               <input id="mu" maxlength="300" placeholder="https://www.youtube.com/watch?v=...">
             </label>
             <div class="bar">
-              <button class="alt" id="sw">Share with partner</button>
-              <a class="cta sm" href="https://www.youtube.com" target="_blank" rel="noopener noreferrer">Browse YouTube</a>
-              <a class="cta sm" href="https://www.netflix.com" target="_blank" rel="noopener noreferrer">Browse Netflix</a>
+              <button class="alt" id="sw">Load for both of us</button>
             </div>
-            <div class="small" id="wp" style="margin-bottom:8px"></div>
-            <p class="small sub">Both of you open the title and pause at the start. Netflix and YouTube don’t let other sites control playback, so press play when the countdown ends. Keep a call going for sound.</p>
-            <div class="cd" id="cd" aria-live="polite"></div>
-            <button id="sc">Start 5-second countdown</button>
+            <p class="small sub">Paste a YouTube or .mp4 link, or pick a video file from your device (then your partner picks the same file). Press the countdown and the video starts on both screens at the same time. Play, pause and skipping stay in sync. Netflix doesn’t allow its movies to play inside other websites, so Netflix links can’t play here. Keep a call going for sound.</p>
           </div>
           <div class="card">
             <h2>Reactions</h2>
