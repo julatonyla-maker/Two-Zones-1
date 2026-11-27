@@ -230,6 +230,8 @@ function createRoom(key) {
   const connectListeners = []; // called each time the connection opens
   const baseId = 'twozones-' + key;
   let peer = null, conn = null, mySlot = 0, status = 'connecting';
+  let mediaCall = null;                       // live video call (screen share / file stream)
+  const streamListeners = [], streamEndListeners = [];
 
   function setStatus(next) {
     status = next;
@@ -268,6 +270,13 @@ function createRoom(key) {
     const me = peer;
     me.on('open', () => { setStatus('waiting'); dial(); });
     me.on('connection', attach);
+    me.on('call', call => {                       // partner is sharing video with me
+      try { call.answer(); } catch (e) { return; }
+      mediaCall = call;
+      call.on('stream', stream => streamListeners.forEach(f => { try { f(stream); } catch (e) {} }));
+      call.on('close', () => { if (mediaCall === call) { mediaCall = null; streamEndListeners.forEach(f => { try { f(); } catch (e) {} }); } });
+      call.on('error', () => {});
+    });
     me.on('disconnected', () => { try { me.reconnect(); } catch (e) {} });
     me.on('error', err => {
       if (err.type === 'unavailable-id') {          // that slot is taken: try the other one
@@ -295,6 +304,18 @@ function createRoom(key) {
     peers() { return conn && conn.open ? ['me', 'partner'] : ['me']; },
     onPeers(fn) { peerListeners.push(fn); },
     onConnect(fn) { connectListeners.push(fn); },
+    // Live video to the partner
+    callPartner(stream) {
+      try {
+        if (!peer || peer.destroyed || !peer.open || !(conn && conn.open)) return false;
+        if (mediaCall) { const old = mediaCall; mediaCall = null; old.close(); }
+        mediaCall = peer.call(baseId + '-' + (mySlot === 1 ? 2 : 1), stream);
+        return !!mediaCall;
+      } catch (e) { return false; }
+    },
+    stopCall() { try { const c = mediaCall; mediaCall = null; c && c.close(); } catch (e) {} },
+    onStream(fn) { streamListeners.push(fn); },
+    onStreamEnd(fn) { streamEndListeners.push(fn); },
     get status() { return status; }
   };
 }
@@ -595,6 +616,27 @@ function listenToPartner() {
   // Watch: partner pressed play / pause / skipped
   listen('wctl', data => applyRemoteWatch(data));
 
+  // Watch: partner is sharing their screen / a video file (arrives as live video)
+  listen('wlive', data => {
+    if (data.on) {
+      $('#mt').value = trim(data.t, 60);
+      watchMsg(partnerName() + ' is sharing ' + (data.k === 'screen' ? 'their screen' : 'a video') + '. It plays right here.');
+    } else {
+      hideLiveStream();
+      watchMsg(partnerName() + ' stopped sharing.');
+    }
+  });
+  try {
+    room.onStream(showLiveStream);
+    room.onStreamEnd(hideLiveStream);
+    room.onConnect(() => {              // partner (re)joined while I am sharing
+      if (liveStream) {
+        send('wlive', { on: true, t: $('#mt').value.trim(), k: liveKind });
+        room.callPartner(liveStream);
+      }
+    });
+  } catch (e) {}
+
   // Watch: emoji reaction
   listen('react', data => addLogLine($('#wl'), partnerName(), trim(data.e, 20), true));
 
@@ -831,6 +873,9 @@ function stopWatch() {
 // Put a video on the stage (the movie plays here, on the website)
 async function setWatchSource(src) {
   stopWatch();
+  incomingLive = false;
+  $('#wlive').srcObject = null;
+  $('#wlive').hidden = true;
   watchSrc = src;
   const stage = $('#stage'), vid = $('#wv'), wrap = $('#ytwrap');
   if (!src || src.type === 'netflix') { stage.hidden = true; return; }
@@ -889,6 +934,73 @@ async function setWatchSource(src) {
   });
 });
 
+/* ----- LIVE SHARING: screen / video file goes to the partner as live video ----- */
+let liveStream = null;      // what I am sending to my partner
+let liveKind = '';          // 'screen' or 'file'
+let incomingLive = false;   // my partner is sending me live video
+
+function stopLive(notify) {
+  if (liveStream) liveStream.getTracks().forEach(t => { t.onended = null; try { t.stop(); } catch (e) {} });
+  liveStream = null;
+  liveKind = '';
+  try { room && room.stopCall(); } catch (e) {}
+  if (notify) send('wlive', { on: false });
+  $('#stopshare').hidden = true;
+}
+
+function beginLive(stream, kind) {
+  stopLive(false);
+  liveStream = stream;
+  liveKind = kind;
+  $('#stopshare').hidden = false;
+  send('wlive', { on: true, t: $('#mt').value.trim(), k: kind });
+  return room && room.callPartner(stream);
+}
+
+// My partner's live video arrived: show it on the stage
+function showLiveStream(stream) {
+  incomingLive = true;
+  stopWatch();
+  watchSrc = null;
+  $('#stage').hidden = false;
+  $('#ytwrap').hidden = true;
+  $('#wv').hidden = true;
+  const live = $('#wlive');
+  live.hidden = false;
+  live.srcObject = stream;
+  const p = live.play();
+  if (p && p.catch) p.catch(() => watchMsg('Tap ▶ on the video to start (your browser blocked auto-start).'));
+}
+
+function hideLiveStream() {
+  incomingLive = false;
+  const live = $('#wlive');
+  live.srcObject = null;
+  live.hidden = true;
+  if (!watchSrc) $('#stage').hidden = true;
+}
+
+$('#ss').onclick = async () => {   // Share my screen
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+    watchMsg('Screen sharing works in Chrome, Edge or Firefox on a laptop or computer (phones can’t share their screen from a web page). Your partner can still watch on a phone.');
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+    setWatchSource(null);                    // I watch in my other tab
+    const sent = beginLive(stream, 'screen');
+    stream.getVideoTracks()[0].onended = () => { stopLive(true); watchMsg('You stopped sharing.'); };
+    let text = sent ? 'Sharing your screen. Go to your movie tab and keep it paused, then start the countdown here.'
+                    : 'Sharing is ready. It starts as soon as your partner joins the room.';
+    if (!stream.getAudioTracks().length) text += ' No sound is being shared. Share a browser TAB and tick “Share tab audio” so your partner can hear it.';
+    watchMsg(text);
+  } catch (e) {
+    watchMsg('Sharing was cancelled. Press “Share my screen” and pick the tab with your movie.');
+  }
+};
+
+$('#stopshare').onclick = () => { stopLive(true); setWatchSource(null); watchMsg('Stopped sharing.'); };
+
 function startCountdown() {
   clearInterval(countdownTimer);
   let seconds = 5;
@@ -896,8 +1008,12 @@ function startCountdown() {
     if (seconds > 0) {
       $('#cd').textContent = seconds;
     } else if (seconds === 0) {
-      $('#cd').textContent = 'Playing ▶';
-      if (watchSrc && watchSrc.type !== 'netflix') {
+      if (liveKind === 'screen') {
+        $('#cd').textContent = 'Press play on your movie ▶';
+      } else if (incomingLive) {
+        $('#cd').textContent = 'Starting ▶';
+      } else if (watchSrc && watchSrc.type !== 'netflix') {
+        $('#cd').textContent = 'Playing ▶';
         remoteUntil = Date.now() + 1500;     // both sides start on their own; do not echo
         watchSeek(0);
         watchPlay();
@@ -930,7 +1046,7 @@ function showWatchPick(title, url, who, fileName) {
   }
   box.append(who + ' loaded: ' + (title || 'a video') + '. ');
   if (src && src.type === 'netflix') {
-    box.append('Netflix can’t play inside this page. ');
+    box.append('Netflix links can’t be embedded. Open it in another tab, pause at the start, then press “Share my screen” here and pick that tab. ');
     const a = document.createElement('a');
     a.href = src.u;
     a.target = '_blank';
@@ -949,22 +1065,33 @@ $('#sw').onclick = () => {   // Load for both of us
     watchMsg('Paste a full https link: a YouTube link or a direct .mp4 / .webm link. Or pick a video file.');
     return;
   }
+  stopLive(true);
   setWatchSource(src);
   showWatchPick(title, typed, 'You');
   send('watch', { t: title, u: typed });
 };
 
-// Play a video file from this device (your partner picks the same file)
+// Stream a video file from this device: I play it, my partner sees it live
 $('#wfb').onclick = () => $('#wf').click();
 $('#wf').onchange = () => {
   const file = $('#wf').files[0];
   if (!file) return;
   if (!$('#mt').value.trim()) $('#mt').value = file.name.replace(/\.[^.]+$/, '').slice(0, 60);
   $('#mu').value = '';
+  const vid = $('#wv');
+  const capture = vid.captureStream || vid.mozCaptureStream;
+  stopLive(true);
   setWatchSource({ type: 'vid', u: URL.createObjectURL(file), local: true, name: file.name });
-  watchMsg('Loaded "' + file.name + '". Ask your partner to pick the same file, then start the countdown.');
-  send('watch', { t: $('#mt').value.trim(), u: '', f: file.name });
   $('#wf').value = '';
+  if (!capture) {
+    watchMsg('Loaded "' + file.name + '" for you, but this browser can’t stream a file to your partner. Use Chrome, Edge or Firefox on a computer.');
+    return;
+  }
+  vid.addEventListener('loadedmetadata', () => {
+    const sent = beginLive(capture.call(vid), 'file');
+    watchMsg(sent ? 'Streaming "' + file.name + '" to your partner. Start the countdown when you are both ready.'
+                  : 'Loaded "' + file.name + '". Streaming starts as soon as your partner joins the room.');
+  }, { once: true });
 };
 
 $('#sc').onclick = () => {   // Start 5-second countdown
