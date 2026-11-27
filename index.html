@@ -233,7 +233,14 @@
             <!-- Camera area (hidden in Gallery mode) -->
             <div id="pbooth">
               <p class="small sub" id="pdesc"></p>
-              <video id="vid" autoplay playsinline muted></video>
+              <div class="live2" id="live2">
+                <div class="lv"><video id="vid" autoplay playsinline muted></video><span>You</span></div>
+                <div class="lv" id="pbox">
+                  <video id="pvid" autoplay playsinline muted></video>
+                  <div id="pph">Your partner’s camera shows here</div>
+                  <span>Partner</span>
+                </div>
+              </div>
               <div class="cd" id="cd2" aria-live="polite"></div>
               <div class="q" id="pose" style="min-height:2em">Start your camera to begin.</div>
               <div class="bar">
@@ -247,7 +254,7 @@
                 <button id="dls" disabled>Download strip</button>
                 <button class="alt" id="svs" disabled>Save to gallery</button>
               </div>
-              <p class="small sub">Both of you open this tab and start your cameras, then either one taps “Take 4 photos”. Finished strips save to the gallery automatically.</p>
+              <p class="small sub">Both of you open this tab and start your cameras. You see each other live right here. Either one taps “Take 4 photos”, and every photo shows up in the strip on both screens the moment it’s taken. Finished strips save to the gallery automatically.</p>
             </div>
 
             <!-- Gallery (shown only in Gallery mode) -->

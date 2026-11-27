@@ -53,12 +53,12 @@ const REACTIONS = ['❤️', '😂', '😭', '😮', '🍿', '⏸ Pause?'];
 // Icon shown in front of each kind of saved memory
 const MEMORY_ICONS = { game: '🎮', q: '💬', movie: '🍿', photo: '📸', pic: '🖼️', strip: '🎞️' };
 
-// Photo strip frame colors (bg = background, fg = text color)
+// Photo strip themes (bg = background gradient, win = photo window color, fg = text color)
 const FRAMES = [
-  { name: 'Black', bg: '#111111', fg: '#ffffff' },
-  { name: 'Cream', bg: '#f6efe0', fg: '#222222' },
-  { name: 'Pink',  bg: '#ffc6dc', fg: '#5a1a36' },
-  { name: 'Butter', bg: '#ffe9a8', fg: '#5a3a00' }
+  { name: 'Cloud',  theme: 'cloud',  bg: ['#b9dcff', '#eef7ff'], win: '#ffffff', fg: '#3d5f8f', swatch: 'linear-gradient(135deg,#b9dcff,#ffffff)' },
+  { name: 'Ribbon', theme: 'ribbon', bg: ['#ffbcd3', '#ffe6ee'], win: '#fff8fb', fg: '#a23a62', swatch: 'linear-gradient(135deg,#ffbcd3,#fff0f5)' },
+  { name: 'Film',   theme: 'film',   bg: ['#120e0b', '#2d2219'], win: '#d9b36a', fg: '#ecd29a', swatch: 'linear-gradient(135deg,#120e0b,#6b4e2b)' },
+  { name: 'Cream',  theme: 'plain',  bg: ['#f6efe0', '#f6efe0'], win: '#ffffff', fg: '#222222', swatch: '#f6efe0' }
 ];
 
 const PHOTO_MODE_TEXT = {
@@ -230,8 +230,8 @@ function createRoom(key) {
   const connectListeners = []; // called each time the connection opens
   const baseId = 'twozones-' + key;
   let peer = null, conn = null, mySlot = 0, status = 'connecting';
-  let mediaCall = null;                       // live video call (screen share / file stream)
-  const streamListeners = [], streamEndListeners = [];
+  const outCalls = {}, inCalls = {};          // live video calls I make / receive, by kind ('watch' or 'cam')
+  const streamListeners = { watch: [], cam: [] }, streamEndListeners = { watch: [], cam: [] };
 
   function setStatus(next) {
     status = next;
@@ -271,10 +271,11 @@ function createRoom(key) {
     me.on('open', () => { setStatus('waiting'); dial(); });
     me.on('connection', attach);
     me.on('call', call => {                       // partner is sharing video with me
+      const kind = call.metadata && call.metadata.k === 'cam' ? 'cam' : 'watch';
       try { call.answer(); } catch (e) { return; }
-      mediaCall = call;
-      call.on('stream', stream => streamListeners.forEach(f => { try { f(stream); } catch (e) {} }));
-      call.on('close', () => { if (mediaCall === call) { mediaCall = null; streamEndListeners.forEach(f => { try { f(); } catch (e) {} }); } });
+      inCalls[kind] = call;
+      call.on('stream', stream => streamListeners[kind].forEach(f => { try { f(stream); } catch (e) {} }));
+      call.on('close', () => { if (inCalls[kind] === call) { inCalls[kind] = null; streamEndListeners[kind].forEach(f => { try { f(); } catch (e) {} }); } });
       call.on('error', () => {});
     });
     me.on('disconnected', () => { try { me.reconnect(); } catch (e) {} });
@@ -304,18 +305,22 @@ function createRoom(key) {
     peers() { return conn && conn.open ? ['me', 'partner'] : ['me']; },
     onPeers(fn) { peerListeners.push(fn); },
     onConnect(fn) { connectListeners.push(fn); },
-    // Live video to the partner
-    callPartner(stream) {
+    // Live video to the partner (kind: 'watch' = movie, 'cam' = photo booth camera)
+    callPartner(stream, kind) {
+      kind = kind || 'watch';
       try {
         if (!peer || peer.destroyed || !peer.open || !(conn && conn.open)) return false;
-        if (mediaCall) { const old = mediaCall; mediaCall = null; old.close(); }
-        mediaCall = peer.call(baseId + '-' + (mySlot === 1 ? 2 : 1), stream);
-        return !!mediaCall;
+        if (outCalls[kind]) { const old = outCalls[kind]; outCalls[kind] = null; old.close(); }
+        outCalls[kind] = peer.call(baseId + '-' + (mySlot === 1 ? 2 : 1), stream, { metadata: { k: kind } });
+        return !!outCalls[kind];
       } catch (e) { return false; }
     },
-    stopCall() { try { const c = mediaCall; mediaCall = null; c && c.close(); } catch (e) {} },
-    onStream(fn) { streamListeners.push(fn); },
-    onStreamEnd(fn) { streamEndListeners.push(fn); },
+    stopCall(kind) {
+      kind = kind || 'watch';
+      try { const c = outCalls[kind]; outCalls[kind] = null; c && c.close(); } catch (e) {}
+    },
+    onStream(fn, kind) { streamListeners[kind || 'watch'].push(fn); },
+    onStreamEnd(fn, kind) { streamEndListeners[kind || 'watch'].push(fn); },
     get status() { return status; }
   };
 }
@@ -629,7 +634,10 @@ function listenToPartner() {
   try {
     room.onStream(showLiveStream);
     room.onStreamEnd(hideLiveStream);
+    room.onStream(stream => { $('#pvid').srcObject = stream; $('#pph').hidden = true; $('#pvid').play().catch(() => {}); }, 'cam');
+    room.onStreamEnd(() => { $('#pvid').srcObject = null; $('#pph').hidden = false; }, 'cam');
     room.onConnect(() => {              // partner (re)joined while I am sharing
+      sendCam();
       if (liveStream) {
         send('wlive', { on: true, t: $('#mt').value.trim(), k: liveKind });
         room.callPartner(liveStream);
@@ -673,7 +681,7 @@ function listenToPartner() {
       const image = new Image();
       image.onload = () => {
         partnerShots[slot] = image;
-        if (haveAllMyShots()) composeStrip();
+        if (!$('#strip').hidden) composeStrip();   // shows up live
       };
       image.src = url;
     });
@@ -1205,6 +1213,17 @@ function setPhotoMode(mode) {
   $('#pbooth').hidden = mode === 'gal';
   $('#pgal').hidden = mode !== 'gal';
   $('#pdesc').textContent = PHOTO_MODE_TEXT[mode] || '';
+  $('#live2').classList.toggle('solo', mode === 'solo');
+  sendCam();
+}
+
+// Show my camera live to my partner (not in Solo or Gallery mode)
+function sendCam() {
+  try {
+    if (!room) return;
+    if (cameraStream && photoMode !== 'solo' && photoMode !== 'gal') room.callPartner(cameraStream, 'cam');
+    else room.stopCall('cam');
+  } catch (e) {}
 }
 $$('#pm button').forEach(b => { b.onclick = () => setPhotoMode(b.dataset.m); });
 setPhotoMode('duo');
@@ -1214,6 +1233,7 @@ $('#cam').onclick = async () => {
   try {
     cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
     $('#vid').srcObject = cameraStream;
+    sendCam();
     $('#go4').disabled = false;
     $('#cmsg').textContent = '';
     $('#pose').textContent = 'Ready when you are.';
@@ -1263,8 +1283,7 @@ function runPhotoRound(mode, poses) {
   stripSaved = false;
   myShots = [];
   partnerShots = [];
-  $('#strip').hidden = true;
-  $('#dls').disabled = $('#svs').disabled = true;
+  composeStrip();            // empty strip appears right away, photos land in it live
 
   let round = 0;
   const nextRound = () => {
@@ -1282,6 +1301,7 @@ function runPhotoRound(mode, poses) {
       clearInterval(timer);
       $('#cd2').textContent = '';
       takeShot(round);
+      composeStrip();
       round++;
       setTimeout(nextRound, 1200);
     };
@@ -1308,12 +1328,149 @@ function applyFilter(ctx, x, y, w, h) {
   ctx.putImageData(image, x, y);
 }
 
-// Draw the finished photo strip on the canvas
+/* ----- strip drawing helpers ----- */
+function rr(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function drawCover(ctx, img, x, y, w, h) {
+  const sw = img.naturalWidth || img.width, sh = img.naturalHeight || img.height;
+  const k = Math.max(w / sw, h / sh);
+  ctx.drawImage(img, x + (w - sw * k) / 2, y + (h - sh * k) / 2, sw * k, sh * k);
+}
+
+function drawCloud(ctx, x, y, s, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  [[0, 0, .5], [.55, -.28, .65], [1.18, -.06, .55], [1.65, .06, .4], [.75, .16, .5]].forEach(([dx, dy, r]) => {
+    ctx.moveTo(x + dx * s + r * s, y + dy * s);
+    ctx.arc(x + dx * s, y + dy * s, r * s, 0, Math.PI * 2);
+  });
+  ctx.fill();
+}
+
+function drawSparkle(ctx, x, y, r, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x, y - r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.quadraticCurveTo(x, y, x, y + r);
+  ctx.quadraticCurveTo(x, y, x - r, y);
+  ctx.quadraticCurveTo(x, y, x, y - r);
+  ctx.fill();
+}
+
+function drawHeart(ctx, x, y, s, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x, y + s * .35);
+  ctx.bezierCurveTo(x - s, y - s * .3, x - s * .5, y - s * .95, x, y - s * .4);
+  ctx.bezierCurveTo(x + s * .5, y - s * .95, x + s, y - s * .3, x, y + s * .35);
+  ctx.fill();
+}
+
+function drawMoon(ctx, x, y, r, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.arc(x + r * .3, y - r * .05, r * .7, 0, Math.PI * 2, true);   // cut-out makes the crescent
+  ctx.fill();
+}
+
+function drawBow(ctx, cx, cy, s) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.fillStyle = '#ff9ebc';
+  ctx.strokeStyle = '#ff6f9d';
+  ctx.lineWidth = 3;
+  [-1, 1].forEach(side => {
+    ctx.save();
+    ctx.scale(side, 1);
+    ctx.rotate(-.3);
+    ctx.beginPath();
+    ctx.ellipse(s * .62, 0, s * .6, s * .4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    ctx.beginPath();                               // ribbon tail
+    ctx.moveTo(0, s * .1);
+    ctx.quadraticCurveTo(side * s * .35, s * .6, side * s * .55, s * .95);
+    ctx.lineTo(side * s * .2, s * .8);
+    ctx.lineTo(side * s * .08, s * .95);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  });
+  ctx.fillStyle = '#ff6f9d';
+  ctx.beginPath();
+  ctx.arc(0, 0, s * .26, 0, Math.PI * 2);
+  ctx.fill();
+  drawHeart(ctx, 0, 0, s * .2, '#ffffff');
+  ctx.restore();
+}
+
+function drawCamera(ctx, cx, cy) {
+  ctx.fillStyle = '#4a3828';
+  ctx.strokeStyle = '#d9b36a';
+  ctx.lineWidth = 3;
+  rr(ctx, cx - 48, cy - 22, 96, 60, 10); ctx.fill(); ctx.stroke();
+  rr(ctx, cx - 36, cy - 32, 28, 12, 4); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#15100b';
+  ctx.beginPath(); ctx.arc(cx + 8, cy + 8, 20, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#d9b36a';
+  ctx.beginPath(); ctx.arc(cx + 8, cy + 8, 8, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#ecd29a';
+  rr(ctx, cx - 38, cy - 12, 14, 10, 3); ctx.fill();
+}
+
+// The decorations around the photos (top, sides, bottom) for each theme
+function drawTheme(ctx, frame, width, height, top) {
+  const cx = width / 2;
+  if (frame.theme === 'cloud') {
+    drawMoon(ctx, 62, 56, 26, '#fff3b0');
+    drawSparkle(ctx, 110, 34, 9, '#ffffff');
+    drawSparkle(ctx, width - 70, 40, 11, '#ffffff');
+    drawSparkle(ctx, width - 118, 76, 7, '#ffffff');
+    drawCloud(ctx, cx - 70, 74, 52, '#ffffff');
+    drawCloud(ctx, width - 150, 26, 36, 'rgba(255,255,255,.9)');
+    for (let y = top + 40; y < height - 140; y += 190) {          // clouds peeking from the sides
+      drawCloud(ctx, -22, y, 30, 'rgba(255,255,255,.95)');
+      drawCloud(ctx, width - 40, y + 70, 30, 'rgba(255,255,255,.95)');
+    }
+    for (let x = -20; x < width; x += 74) drawCloud(ctx, x, height - 8, 46, '#ffffff');   // cloud floor
+    drawSparkle(ctx, 30, height - 150, 8, '#ffffff');
+  } else if (frame.theme === 'ribbon') {
+    drawBow(ctx, cx, 40, 44);
+    [[48, 40, 14], [width - 52, 34, 12], [92, 92, 9], [width - 96, 90, 10]].forEach(([x, y, r]) => drawHeart(ctx, x, y, r, '#ff9ebc'));
+    for (let y = top + 50; y < height - 150; y += 120) {          // little hearts down the sides
+      drawHeart(ctx, 22, y, 8, 'rgba(255,111,157,.7)');
+      drawHeart(ctx, width - 22, y + 55, 8, 'rgba(255,111,157,.7)');
+    }
+    for (let x = 40; x < width; x += 70) drawHeart(ctx, x, height - 14, 8, 'rgba(255,111,157,.6)');
+  } else if (frame.theme === 'film') {
+    drawCamera(ctx, cx - 8, 52);
+    ctx.fillStyle = '#050403';
+    ctx.strokeStyle = 'rgba(217,179,106,.55)';
+    ctx.lineWidth = 2;
+    for (let y = 16; y < height - 10; y += 38) {                   // film sprocket holes
+      [12, width - 28].forEach(x => { rr(ctx, x, y, 16, 22, 5); ctx.fill(); ctx.stroke(); });
+    }
+  }
+}
+
+// Draw the photo strip on the canvas (called again each time a photo arrives, so it fills in live)
 function composeStrip() {
   const duo = photoMode !== 'solo';
-  const photoW = 240, photoH = 180, pad = 20, gap = 12, topSpace = 64, bottomSpace = 72;
-  const width = duo ? pad * 3 + photoW * 2 : pad * 2 + photoW;
-  const height = topSpace + 4 * photoH + 3 * gap + bottomSpace;
+  const cellW = 240, cellH = 210, margin = 46, gap = 20, top = 112, bottom = 124, line = 6;
+  const rowW = duo ? cellW * 2 + line : cellW;
+  const width = margin * 2 + rowW;
+  const height = top + 4 * cellH + 3 * gap + bottom;
   const frame = FRAMES[frameIndex];
 
   const canvas = $('#strip');
@@ -1322,39 +1479,65 @@ function composeStrip() {
   canvas.height = height;
   canvas.hidden = false;
 
-  // Background + names at the top
-  ctx.fillStyle = frame.bg;
+  // Background
+  const grad = ctx.createLinearGradient(0, 0, width, height);
+  grad.addColorStop(0, frame.bg[0]);
+  grad.addColorStop(1, frame.bg[1]);
+  ctx.fillStyle = grad;
   ctx.fillRect(0, 0, width, height);
-  ctx.fillStyle = frame.fg;
-  ctx.textAlign = 'center';
-  ctx.font = '800 24px Nunito,sans-serif';
-  ctx.fillText(trim(me.name, 14), pad + photoW / 2, 40);
-  if (duo) ctx.fillText(trim(partner ? partner.name : 'Partner', 14), pad * 2 + photoW + photoW / 2, 40);
+  drawTheme(ctx, frame, width, height, top);
 
-  // The 4 rows of photos (left = me, right = partner)
+  // The 4 rows: one rounded window each, you on the left, your partner on the right
   for (let row = 0; row < 4; row++) {
+    const y = top + row * (cellH + gap);
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,.25)';
+    ctx.shadowBlur = 12;
+    ctx.shadowOffsetY = 4;
+    ctx.fillStyle = frame.win;
+    rr(ctx, margin - line, y - line, rowW + line * 2, cellH + line * 2, 18);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    rr(ctx, margin, y, rowW, cellH, 12);
+    ctx.clip();
     for (let col = 0; col < (duo ? 2 : 1); col++) {
-      const x = pad + col * (photoW + pad);
-      const y = topSpace + row * (photoH + gap);
+      const x = margin + col * (cellW + line);
       const photo = col === 0 ? myShots[row] : partnerShots[row];
       if (photo) {
-        ctx.drawImage(photo, x, y, photoW, photoH);
-        applyFilter(ctx, x, y, photoW, photoH);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x, y, cellW, cellH);       // keep each photo inside its own half
+        ctx.clip();
+        drawCover(ctx, photo, x, y, cellW, cellH);
+        ctx.restore();
+        applyFilter(ctx, x, y, cellW, cellH);
       } else {
-        ctx.fillStyle = 'rgba(128,128,128,.35)';   // grey box while waiting
-        ctx.fillRect(x, y, photoW, photoH);
+        ctx.fillStyle = 'rgba(120,130,150,.28)';
+        ctx.fillRect(x, y, cellW, cellH);
+        ctx.fillStyle = 'rgba(255,255,255,.85)';
+        ctx.font = '800 34px Nunito,sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('…', x + cellW / 2, y + cellH / 2 + 10);
       }
     }
+    ctx.restore();
   }
 
-  // Date + app name at the bottom
+  // Names, date and app name at the bottom
   ctx.fillStyle = frame.fg;
-  ctx.font = '800 22px Nunito,sans-serif';
-  ctx.fillText(new Date().toLocaleDateString([], { dateStyle: 'medium' }), width / 2, height - 38);
-  ctx.font = '700 14px Nunito,sans-serif';
-  ctx.fillText('Two Zones', width / 2, height - 16);
+  ctx.textAlign = 'center';
+  const names = duo ? trim(me.name, 14) + '  &  ' + trim(partner ? partner.name : 'Partner', 14) : trim(me.name, 14);
+  ctx.font = '800 24px Nunito,sans-serif';
+  ctx.fillText(names, width / 2, height - 76);
+  ctx.font = '800 18px Nunito,sans-serif';
+  ctx.fillText(new Date().toLocaleDateString([], { dateStyle: 'medium' }), width / 2, height - 50);
+  ctx.font = '700 13px Nunito,sans-serif';
+  ctx.fillText('Two Zones', width / 2, height - 30);
 
-  $('#dls').disabled = $('#svs').disabled = false;
+  // Buttons work once my 4 photos are in
+  $('#dls').disabled = $('#svs').disabled = !haveAllMyShots();
 
   // The host saves the strip automatically once everything has arrived
   const partnerDone = !duo || partnerShots.filter(Boolean).length === 4;
@@ -1371,7 +1554,8 @@ function saveStrip() {
 FRAMES.forEach((frame, i) => {
   const swatch = document.createElement('button');
   swatch.className = 'sw';
-  swatch.style.background = frame.bg;
+  swatch.style.background = frame.swatch;
+  swatch.title = frame.name;
   swatch.setAttribute('aria-label', frame.name + ' frame');
   swatch.setAttribute('aria-pressed', i === 0);
   swatch.onclick = () => {

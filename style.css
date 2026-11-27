@@ -507,7 +507,25 @@ button:disabled { opacity: .4; cursor: not-allowed; }
   border-radius: 10px;
   background: var(--line);
 }
-#vid { transform: scaleX(-1); }
+#vid, #pvid { transform: scaleX(-1); }
+#pvid { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 10px; background: var(--line); }
+
+/* You + your partner, live, side by side */
+.live2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.live2.solo { grid-template-columns: 1fr; }
+.live2.solo #pbox { display: none; }
+.lv { position: relative; }
+.lv > span {
+  position: absolute; left: 8px; bottom: 8px;
+  background: rgba(0,0,0,.55); color: #fff;
+  padding: 2px 10px; border-radius: 999px; font-size: .75rem; font-weight: 800;
+}
+#pph {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  text-align: center; padding: 10px; font-size: .8rem; color: var(--mute);
+  border-radius: 10px; background: var(--line);
+}
+#pph[hidden] { display: none; }
 #vid.fl { filter: brightness(2.5); }   /* quick white flash when a photo is taken */
 
 /* Frame color circles */
