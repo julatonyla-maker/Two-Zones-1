@@ -1,0 +1,523 @@
+/* =====================================================================
+   TWO ZONES – style.css  (how everything LOOKS)
+
+   MAP OF THIS FILE:
+   1. Colors (light + dark theme)
+   2. Base page settings
+   3. Top menu bar
+   4. Home (hero)
+   5. Sections, "How it works" steps, Activities cards
+   6. Scroll fade-in
+   7. Forms & buttons (shared by the whole app)
+   8. Room: clocks, tabs
+   9. Play tab (tic-tac-toe, questions)
+  10. Watch tab
+  11. Talk tab (chat, stickers)
+  12. Photos tab (camera, strip, gallery)
+  13. Memories & footer
+
+   TIP: colors are variables like var(--lime). To change a color,
+   edit it once in section 1 and it updates everywhere.
+   ===================================================================== */
+
+
+/* ---------- 1. COLORS ---------- */
+
+/* Light theme (default) – cute pink palette for couples */
+:root {
+  --bg: #fff0f5;        /* page background */
+  --card: #ffffff;         /* card background */
+  --ink: #3d1228;       /* main text */
+  --mute: #9a6a80;      /* softer text */
+  --line: #f7cfdf;      /* borders */
+  --lime: #d6336c;      /* accent text */
+  --btn: #ff8fb1;       /* button color */
+  --btnd: #e0587f;      /* button bottom edge */
+  --btnt: #3d1228;      /* text on buttons */
+  --you: #e0457b;       /* your color (X mark) */
+  --them: #c98a00;      /* partner color (O mark) */
+  --glow: rgba(255, 143, 177, .35);
+  --navbg: #fff0f5;     /* menu bar background */
+  --halo: rgba(255, 143, 177, .25);
+  color-scheme: light;
+
+  /* Keeps content away from phone notches / bars */
+  box-sizing: border-box;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Dark theme, used automatically if the phone is in dark mode
+   (unless the person chose light with the ☀ button) */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #2a0f1f; --card: #3a1830; --ink: #ffeef4; --mute: #d6a3b9; --line: #6b2d4c;
+    --lime: #ff9ec0; --btn: #ff8fb1; --btnd: #d9618a; --btnt: #3d1228;
+    --you: #ff9ec0; --them: #ffd86b; --glow: rgba(255, 143, 177, .35);
+    --navbg: #2a0f1f; --halo: rgba(255, 143, 177, .2);
+    color-scheme: dark;
+  }
+}
+
+/* Dark theme, when chosen with the ☀ button (same colors as above) */
+:root[data-theme="dark"] {
+  --bg: #2a0f1f; --card: #3a1830; --ink: #ffeef4; --mute: #d6a3b9; --line: #6b2d4c;
+  --lime: #ff9ec0; --btn: #ff8fb1; --btnd: #d9618a; --btnt: #3d1228;
+  --you: #ff9ec0; --them: #ffd86b; --glow: rgba(255, 143, 177, .35);
+  --navbg: #2a0f1f; --halo: rgba(255, 143, 177, .2);
+  color-scheme: dark;
+}
+
+
+/* ---------- 2. BASE PAGE SETTINGS ---------- */
+
+html {
+  scroll-padding-top: calc(env(safe-area-inset-top, 0px) + 72px);  /* space for the sticky menu */
+  scroll-behavior: smooth;
+}
+
+/* People who prefer less motion: turn off animations */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  * { transition: none !important; }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 600 16px/1.55 Nunito, system-ui, sans-serif;
+  overflow-x: hidden;
+}
+
+/* Background video (love letters + paper planes). Sits behind everything. */
+.bg-video {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -1;
+  pointer-events: none;
+  mix-blend-mode: multiply;   /* white part of the video disappears into the pink page */
+  opacity: .9;
+}
+/* Dark theme: flip the video so the icons are light, and let the dark part vanish */
+:root[data-theme="dark"] .bg-video { filter: invert(1); mix-blend-mode: screen; opacity: .35; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .bg-video { filter: invert(1); mix-blend-mode: screen; opacity: .35; }
+}
+/* Less motion: no moving background */
+@media (prefers-reduced-motion: reduce) { .bg-video { display: none; } }
+
+/* Colored strip behind the phone's status bar */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: env(safe-area-inset-top, 0px);
+  z-index: 12;
+  background: var(--navbg);
+}
+
+/* Big bold font for headings and numbers */
+h1, h2, h3, .big, .num, .logo b {
+  font-family: 'Archivo Black', Nunito, system-ui, sans-serif;
+  font-weight: 400;
+  letter-spacing: -.01em;
+}
+
+h1 { font-size: clamp(2.5rem, 10vw, 4.8rem); line-height: 1.02; margin: 22px 0 14px; }
+h2 { font-size: clamp(1.8rem, 6vw, 2.6rem); text-align: center; margin: 0 0 8px; }
+
+.lime { color: var(--lime); }
+.sub { color: var(--mute); margin: 0 0 18px; }
+.small { font-size: .875rem; }
+.sec > .sub { text-align: center; }
+
+/* Hide anything with the "hidden" attribute (script.js uses this a lot) */
+[hidden] { display: none !important; }
+
+/* Clear outline when using the keyboard */
+:focus-visible { outline: 3px solid var(--lime); outline-offset: 2px; }
+
+
+/* ---------- 3. TOP MENU BAR ---------- */
+
+.nav {
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  z-index: 11;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 18px;
+  background: var(--navbg);
+  border-bottom: 1px solid var(--line);
+}
+
+.logo { display: flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; }
+.logo i {
+  font-style: normal;
+  width: 40px; height: 40px;
+  display: grid; place-items: center;
+  background: var(--btn);
+  border-radius: 10px;
+}
+
+/* Menu links: hidden on phones, shown on screens 640px or wider */
+.links { display: none; gap: 22px; }
+@media (min-width: 640px) { .links { display: flex; } }
+
+.links a {
+  color: var(--ink);
+  text-decoration: none;
+  font-weight: 800;
+  font-size: .82rem;
+  text-transform: uppercase;
+  padding-bottom: 4px;
+  border-bottom: 2px solid transparent;
+}
+.links a.on { border-color: var(--lime); }   /* the link of the section you're viewing */
+
+/* Light / dark theme button */
+#th {
+  width: 40px; height: 40px;
+  padding: 0;
+  background: transparent;
+  color: var(--lime);
+  border: 2px solid var(--btn);
+  border-radius: 10px;
+  font-size: 1.1rem;
+}
+
+
+/* ---------- 4. HOME (HERO) ---------- */
+
+.hero { position: relative; text-align: center; padding: 64px 16px 20px; overflow: hidden; }
+.hero > * { position: relative; }
+
+/* Soft green glow behind the title (moves slightly when you scroll) */
+.hero::before {
+  content: "";
+  position: absolute;
+  left: 50%; top: -120px;
+  width: 1000px; height: 560px;
+  margin-left: -500px;
+  background: radial-gradient(closest-side, var(--halo), transparent);
+  transform: translateY(var(--sy, 0));
+  pointer-events: none;
+}
+
+.badge {
+  display: inline-block;
+  border: 1px solid var(--btnd);
+  background: var(--halo);
+  color: var(--lime);
+  border-radius: 8px;
+  padding: 6px 14px;
+  font-weight: 800;
+  font-size: .72rem;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.lead { max-width: 560px; margin: 0 auto 26px; color: var(--mute); font-size: 1.1rem; }
+.fine { display: block; margin-top: 12px; color: var(--mute); font-size: .85rem; }
+
+/* Big green button-link ("Enter a room") */
+.cta {
+  display: inline-block;
+  background: var(--btn);
+  color: var(--btnt);
+  padding: 14px 26px;
+  border-radius: 10px;
+  font-weight: 800;
+  border-bottom: 5px solid black;
+  text-decoration: none;
+  transition: transform .15s, box-shadow .2s;
+}
+.cta:hover { box-shadow: 0 0 36px var(--glow); }
+.cta:active { transform: translateY(3px); border-bottom-width: 2px; }
+.cta.sm { padding: 8px 14px; border-bottom-width: 3px; margin: 8px 8px 0 0; font-size: .9rem; }   /* smaller version */
+
+/* The tilted preview window (script.js changes --tilt and --sc while scrolling) */
+.win {
+  max-width: 620px;
+  margin: 40px auto 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  overflow: hidden;
+  text-align: left;
+  transform: perspective(1000px) rotateX(var(--tilt, 22deg)) scale(var(--sc, .94));
+  transform-origin: 50% 0;
+  box-shadow: 0 30px 90px -30px var(--glow);
+}
+.win .top { display: flex; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.win .top s { width: 10px; height: 10px; border-radius: 50%; background: var(--line); }   /* the 3 dots */
+.win .in2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 14px; }
+
+.mini { border: 2px solid var(--btn); border-radius: 10px; padding: 12px; box-shadow: 0 0 28px var(--glow); }
+.mini.o { border-color: var(--them); box-shadow: none; }   /* partner's mini clock */
+.mini .big { font-size: 1.6rem; }
+
+
+/* ---------- 5. SECTIONS, STEPS, ACTIVITIES ---------- */
+
+.sec { max-width: 760px; margin: 0 auto; padding: 84px 18px 0; }
+
+/* "How it works": number on the left, card on the right */
+.step { display: grid; grid-template-columns: 56px 1fr; gap: 16px; margin: 18px 0; }
+.nc { display: flex; flex-direction: column; align-items: center; }
+
+/* The line connecting step numbers (hidden after the last step) */
+.nc::after {
+  content: "";
+  flex: 1;
+  width: 4px;
+  min-height: 24px;
+  background: var(--line);
+  border-radius: 2px;
+  margin-top: 8px;
+}
+.step:last-child .nc::after { display: none; }
+
+.num {
+  width: 52px; height: 52px;
+  border-radius: 12px;
+  background: var(--btn);
+  color: var(--btnt);
+  display: grid; place-items: center;
+  font-size: 1.1rem;
+  box-shadow: 0 0 0 6px var(--halo);
+}
+
+.sc {
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  padding: 18px 20px;
+  background: var(--card);
+  transition: border-color .35s, box-shadow .35s, transform .35s;
+}
+.sc h3 {
+  margin: 0 0 6px;
+  font-size: 1.1rem;
+  text-transform: uppercase;
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+}
+.sc p { margin: 0; color: var(--mute); }
+
+/* Step currently in the middle of the screen glows (class added by script.js) */
+.step.on .sc { border-color: var(--btn); box-shadow: 0 0 44px var(--glow); transform: translateX(5px); }
+
+.tag {
+  font-family: Nunito, sans-serif;
+  font-size: .7rem;
+  color: var(--lime);
+  border: 1px solid var(--btnd);
+  border-radius: 20px;
+  padding: 2px 10px;
+  white-space: nowrap;
+}
+
+/* Activities: cards that fit as many per row as possible */
+.acts { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-top: 20px; }
+.act {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 18px;
+  background: var(--card);
+  transition: border-color .25s, box-shadow .25s, transform .25s;
+}
+.act:hover { 
+  color: white;
+  border-color: pink;
+  border-inline: 2px solid rgb(255, 186, 250);
+  background-color:#3d1228;
+  box-shadow: inset 0 0 28px pink; 
+  transform: translateY(-5px);
+}
+.act span { font-size: 1.8rem; }
+.act h3 { margin: 8px 0 4px; font-size: 1.05rem; }
+.act p { margin: 0; color: var(--mute); font-size: .9rem; }
+
+
+/* ---------- 6. SCROLL FADE-IN ---------- */
+/* Items with class "rv" start invisible and fade in when script.js adds "in" */
+
+.rv { transition: opacity .7s, transform .7s; }
+.js .rv { opacity: 0; transform: translateY(26px); }
+.js .rv.in { opacity: 1; transform: none; }
+
+
+/* ---------- 7. FORMS & BUTTONS ---------- */
+
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+.card h2 { text-align: left; font-size: 1.2rem; }
+
+label { display: block; font-weight: 800; }
+
+input {
+  font: inherit;
+  width: 100%;
+  padding: 12px;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--ink);
+  margin: 6px 0 12px;
+}
+input:focus { border-color: var(--btn); outline: 0; }
+
+/* Normal button: green */
+button {
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+  border: 0;
+  border-bottom: 3px solid var(--btnd);
+  border-radius: 10px;
+  padding: 10px 14px;
+  background: var(--btn);
+  color: var(--btnt);
+}
+/* "alt" button: see-through with a thin border */
+button.alt { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+button:disabled { opacity: .4; cursor: not-allowed; }
+
+/* A row of buttons that wraps onto the next line if needed */
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.row { display: flex; gap: 8px; }
+.row input { margin: 0; }
+
+
+/* ---------- 8. ROOM: CLOCKS & TABS ---------- */
+
+.clocks { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 14px 0 6px; }
+.clk { padding: 16px; border-radius: 12px; border: 2px solid var(--them); background: var(--card); color: var(--ink); }
+.clk.y { border-color: var(--btn); box-shadow: 0 0 34px var(--glow); }   /* your clock */
+.clk .big { font-size: clamp(1.6rem, 6vw, 2.3rem); line-height: 1.1; }
+.clk .small { color: var(--mute); }
+
+.tabs { display: flex; gap: 6px; margin: 12px 0; }
+.tabs button {
+  flex: 1;
+  padding: 10px 4px;
+  font-size: .85rem;
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+.tabs button[aria-selected="true"] { background: var(--btn); color: var(--btnt); border-color: var(--btn); }   /* active tab */
+
+
+/* ---------- 9. PLAY TAB ---------- */
+
+/* Tic-tac-toe: 3 x 3 squares */
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; max-width: 300px; margin: 10px 0; }
+.grid button {
+  aspect-ratio: 1;
+  font-size: 2.2rem;
+  font-family: 'Archivo Black', sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  padding: 0;
+}
+.grid .X { color: var(--you); }
+.grid .O { color: var(--them); }
+
+/* Question card text (also used for the photo pose text) */
+.q { font-size: 1.25rem; font-weight: 800; min-height: 3.4em; margin: 6px 0 12px; }
+
+
+/* ---------- 10. WATCH TAB ---------- */
+
+/* Big countdown number (also used in the photo booth) */
+.cd {
+  font-family: 'Archivo Black', sans-serif;
+  font-size: 3rem;
+  text-align: center;
+  min-height: 1.2em;
+  color: var(--lime);
+}
+
+/* Scrollable message box (reactions + chat) */
+.log { max-height: 240px; overflow: auto; margin-top: 10px; }
+.log p { margin: 4px 0; }
+
+
+/* ---------- 11. TALK TAB ---------- */
+
+#ep button, #st button { font-size: 1.4rem; padding: 6px 10px; }   /* emoji + sticker buttons */
+
+/* Sticker pops in with a little bounce */
+.stk { display: inline-block; font-size: 2.6rem; line-height: 1.2; animation: pop .6s; }
+@keyframes pop {
+  0%   { transform: scale(.2) rotate(-20deg); }
+  60%  { transform: scale(1.3); }
+  100% { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) { .stk { animation: none; } }
+
+/* Pictures sent in chat */
+.cimg { display: block; max-width: 220px; width: 100%; border-radius: 10px; margin-top: 6px; }
+
+
+/* ---------- 12. PHOTOS TAB ---------- */
+
+/* Duo / Solo / Surprise / Gallery buttons */
+.pmodes { display: flex; gap: 6px; margin: 8px 0 12px; }
+.pmodes button {
+  flex: 1;
+  padding: 10px 4px;
+  font-size: .85rem;
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+.pmodes button[aria-selected="true"] { background: var(--btn); color: var(--btnt); border-color: var(--btn); }
+
+/* Camera preview (mirrored like a selfie) */
+.pics img, #vid {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 10px;
+  background: var(--line);
+}
+#vid { transform: scaleX(-1); }
+#vid.fl { filter: brightness(2.5); }   /* quick white flash when a photo is taken */
+
+/* Frame color circles */
+.sw { width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 3px solid var(--line); }
+.sw[aria-pressed="true"] { border-color: var(--lime); }
+
+/* The finished photo strip */
+#strip {
+  display: block;
+  max-width: 100%; max-height: 72vh;
+  width: auto; height: auto;
+  margin: 12px auto;
+  border-radius: 8px;
+  box-shadow: 0 20px 60px -20px var(--glow);
+}
+
+/* Saved strips gallery */
+#pgal { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
+#pgal figure { margin: 0; }
+#pgal img { width: 100%; border-radius: 8px; }
+#pgal figcaption { font-size: .75rem; color: var(--mute); }
+
+
+/* ---------- 13. MEMORIES & FOOTER ---------- */
+
+.mem { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 10px 0; background: var(--bg); }
+.mem b { display: block; }
+.mem .small { color: var(--mute); }
+.mem img { width: 160px; max-width: 100%; border-radius: 8px; margin-top: 8px; display: block; }
+
+footer { text-align: center; color: var(--mute); padding: 56px 16px 40px; font-size: .9rem; }

@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<!--
+  TWO ZONES – index.html  (the page structure only)
+  The look is in style.css, the behavior is in script.js.
+  Do NOT rename the id="..." names: script.js finds elements by them.
+
+  PAGE MAP:
+  1. Top menu bar
+  2. Home (hero)
+  3. How it works
+  4. Activities
+  5. Log in + the room (Play / Watch / Photos / Talk / Memories)
+  6. Footer
+-->
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Two Zones</title>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+  <!-- Moving background: love letters and paper planes (file: bg.mp4, keep it next to this page) -->
+  <video class="bg-video" autoplay muted loop playsinline aria-hidden="true">
+    <source src="bg.mp4" type="video/mp4">
+  </video>
+
+  <!-- 1. TOP MENU BAR -->
+  <header class="nav">
+    <a class="logo" href="#home"><i>💌</i><b>Two Zones</b></a>
+    <nav class="links">
+      <a href="#home" class="on">Home</a>
+      <a href="#how">How it works</a>
+      <a href="#acts">Activities</a>
+      <a href="#app">Log in</a>
+    </nav>
+    <button id="th" aria-label="Switch light or dark theme">☀</button>
+  </header>
+
+  <main>
+
+    <!-- 2. HOME (hero) -->
+    <section class="hero" id="home">
+      <span class="badge">New · Made for long-distance couples</span>
+      <h1>Far apart.<br><span class="lime">Same room.</span></h1>
+      <p class="lead">Play games, press play on a movie, take photos and talk, all in sync with the person you miss.</p>
+      <a class="cta" href="#app">Enter a room →</a>
+      <span class="fine">Games · Movies · Photos · Chat · Free to use</span>
+
+      <!-- Decorative preview window with two clocks -->
+      <div class="win" aria-hidden="true">
+        <div class="top"><s></s><s></s><s></s></div>
+        <div class="in2">
+          <div class="mini"><div class="small">You</div><div class="big">9:42 PM</div></div>
+          <div class="mini o"><div class="small">Mia</div><div class="big">8:42 AM</div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. HOW IT WORKS (three steps) -->
+    <section class="sec" id="how">
+      <h2 class="rv">Together in three steps</h2>
+      <p class="sub rv">No downloads. No setup.</p>
+
+      <div class="step rv">
+        <div class="nc"><div class="num">01</div></div>
+        <div class="sc">
+          <h3>Pick a room code <span class="tag">2 seconds</span></h3>
+          <p>Choose any word you both will remember.</p>
+        </div>
+      </div>
+
+      <div class="step rv">
+        <div class="nc"><div class="num">02</div></div>
+        <div class="sc">
+          <h3>Send it to your person <span class="tag">1 tap</span></h3>
+          <p>They open this page and enter the same code.</p>
+        </div>
+      </div>
+
+      <div class="step rv">
+        <div class="nc"><div class="num">03</div></div>
+        <div class="sc">
+          <h3>Do things together <span class="tag">Anytime</span></h3>
+          <p>Everything you tap shows up on their screen instantly.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. ACTIVITIES (four cards) -->
+    <section class="sec" id="acts">
+      <h2 class="rv">Things to do</h2>
+      <p class="sub rv">Four ways to feel closer tonight.</p>
+      <div class="acts">
+        <div class="act rv"><span>🎮</span><h3>Play</h3><p>Tic-tac-toe and question cards.</p></div>
+        <div class="act rv"><span>🍿</span><h3>Watch</h3><p>Count down and press play together.</p></div>
+        <div class="act rv"><span>📸</span><h3>Photo booth</h3><p>Make a photo strip together.</p></div>
+        <div class="act rv"><span>💬</span><h3>Talk</h3><p>Live chat, no account juggling.</p></div>
+      </div>
+    </section>
+
+    <!-- 5. LOG IN + ROOM -->
+    <section class="sec" id="app">
+      <h2 class="rv">Log in to your room</h2>
+      <p class="sub rv">Use the same room code and passcode as your partner.</p>
+
+      <!-- 5a. LOGIN FORM (hidden by script.js after you log in) -->
+      <div id="join" class="card rv">
+        <label>Your name
+          <input id="nm" maxlength="24" autocomplete="given-name">
+        </label>
+        <label>Room code
+          <input id="rc" maxlength="30" placeholder="Any word you both agree on">
+        </label>
+        <label>Passcode
+          <input id="pw" type="password" maxlength="40" autocomplete="current-password" placeholder="Only the two of you know this">
+        </label>
+        <label class="small" style="display:flex;gap:8px;align-items:center;font-weight:600;margin-bottom:12px">
+          <input type="checkbox" id="rm" checked style="width:auto;margin:0"> Keep me logged in on this device
+        </label>
+        <p class="small" id="jerr" style="color:var(--them);margin:0 0 8px" aria-live="polite"></p>
+        <button id="go">Log in</button>
+        <p class="sub small" style="margin:12px 0 0">Your room is locked by the code and passcode together. Share both with your partner and use them again any time to get back to your memories. Both of you also need to be signed in to Claude and invited to this page.</p>
+      </div>
+
+      <!-- 5b. THE ROOM (hidden until you log in) -->
+      <div id="room" hidden>
+
+        <!-- Room info bar -->
+        <div class="bar">
+          <b id="rname"></b>
+          <span class="small" id="who" style="color:var(--mute)"></span>
+          <button class="alt" id="cp">Copy code</button>
+          <button class="alt" id="lv">Log out</button>
+          <span class="small" id="stat"></span>
+        </div>
+
+        <!-- The two clocks (you + your partner) -->
+        <div class="clocks">
+          <div class="clk y">
+            <div id="yn">You</div>
+            <div class="big" id="yt">--:--</div>
+            <div class="small" id="yz"></div>
+          </div>
+          <div class="clk">
+            <div id="tn">Waiting for your person</div>
+            <div class="big" id="tt">--:--</div>
+            <div class="small" id="tz"></div>
+          </div>
+        </div>
+        <div class="small sub" id="gap" style="text-align:left"></div>
+        <div class="small" id="wb" style="color:var(--lime);margin-bottom:8px"></div>
+
+        <!-- Tab buttons (data-t must match the section ids below: s-play, s-watch, ...) -->
+        <div class="tabs" role="tablist">
+          <button role="tab" data-t="play"  aria-selected="true">Play</button>
+          <button role="tab" data-t="watch" aria-selected="false">Watch</button>
+          <button role="tab" data-t="photo" aria-selected="false">Photos</button>
+          <button role="tab" data-t="talk"  aria-selected="false">Talk</button>
+          <button role="tab" data-t="mem"   aria-selected="false">Memories</button>
+        </div>
+
+        <!-- TAB: PLAY -->
+        <section id="s-play">
+          <div class="card">
+            <h2>Tic-tac-toe</h2>
+            <div class="small sub" id="tst">Take turns. Marks are placed automatically.</div>
+            <div class="grid" id="bd"></div>
+            <button class="alt" id="rs">New game</button>
+          </div>
+          <div class="card">
+            <h2>Question cards</h2>
+            <div class="q" id="qq">Draw a card and answer it together.</div>
+            <button id="dq">Draw a card</button>
+          </div>
+        </section>
+
+        <!-- TAB: WATCH -->
+        <section id="s-watch" hidden>
+          <div class="card">
+            <h2>Press play together</h2>
+            <label>What are you watching?
+              <input id="mt" maxlength="60" placeholder="Movie or show title">
+            </label>
+            <label>YouTube or Netflix link
+              <input id="mu" maxlength="300" placeholder="https://www.youtube.com/watch?v=...">
+            </label>
+            <div class="bar">
+              <button class="alt" id="sw">Share with partner</button>
+              <a class="cta sm" href="https://www.youtube.com" target="_blank" rel="noopener noreferrer">Browse YouTube</a>
+              <a class="cta sm" href="https://www.netflix.com" target="_blank" rel="noopener noreferrer">Browse Netflix</a>
+            </div>
+            <div class="small" id="wp" style="margin-bottom:8px"></div>
+            <p class="small sub">Both of you open the title and pause at the start. Netflix and YouTube don’t let other sites control playback, so press play when the countdown ends. Keep a call going for sound.</p>
+            <div class="cd" id="cd" aria-live="polite"></div>
+            <button id="sc">Start 5-second countdown</button>
+          </div>
+          <div class="card">
+            <h2>Reactions</h2>
+            <div class="bar" id="rx"></div>
+            <div class="log" id="wl"></div>
+          </div>
+        </section>
+
+        <!-- TAB: PHOTOS -->
+        <section id="s-photo" hidden>
+          <div class="card">
+            <h2>Photo booth</h2>
+
+            <!-- Mode buttons -->
+            <div class="pmodes" id="pm">
+              <button data-m="duo" aria-selected="true">Duo live</button>
+              <button data-m="solo" aria-selected="false">Solo</button>
+              <button data-m="sur" aria-selected="false">Surprise</button>
+              <button data-m="gal" aria-selected="false">Gallery</button>
+            </div>
+
+            <!-- Camera area (hidden in Gallery mode) -->
+            <div id="pbooth">
+              <p class="small sub" id="pdesc"></p>
+              <video id="vid" autoplay playsinline muted></video>
+              <div class="cd" id="cd2" aria-live="polite"></div>
+              <div class="q" id="pose" style="min-height:2em">Start your camera to begin.</div>
+              <div class="bar">
+                <button class="alt" id="cam">Start camera</button>
+                <button id="go4" disabled>Take 4 photos</button>
+              </div>
+              <p class="small sub" id="cmsg"></p>
+              <div class="bar" id="fr" aria-label="Frame and filter"></div>
+              <canvas id="strip" hidden></canvas>
+              <div class="bar">
+                <button id="dls" disabled>Download strip</button>
+                <button class="alt" id="svs" disabled>Save to gallery</button>
+              </div>
+              <p class="small sub">Both of you open this tab and start your cameras, then either one taps “Take 4 photos”. Finished strips save to the gallery automatically.</p>
+            </div>
+
+            <!-- Gallery (shown only in Gallery mode) -->
+            <div id="pgal" hidden></div>
+            <span id="pn" hidden></span>
+          </div>
+        </section>
+
+        <!-- TAB: TALK -->
+        <section id="s-talk" hidden>
+          <div class="card">
+            <h2>Chat</h2>
+            <div class="log" id="cl"></div>
+            <div class="row" style="margin-top:10px">
+              <input id="ci" maxlength="300" placeholder="Say something sweet" aria-label="Message">
+              <button id="cs">Send</button>
+            </div>
+            <div class="bar" style="margin-top:10px">
+              <button class="alt" id="eb">😊 Emoji</button>
+              <button class="alt" id="pb">🖼️ Picture</button>
+              <input type="file" id="fi" accept="image/*" hidden>
+            </div>
+            <div class="bar" id="ep" hidden></div>
+            <div class="bar" id="st" aria-label="Stickers"></div>
+            <p class="small sub">Stickers pop up on both screens. Pictures are sent small, and GIFs arrive as still pictures. Videos and GIF search aren’t available here.</p>
+          </div>
+        </section>
+
+        <!-- TAB: MEMORIES -->
+        <section id="s-mem" hidden>
+          <div class="card">
+            <h2>Memories</h2>
+            <p class="small sub">Everything you do together is saved automatically under your room code. Log in with the same code and passcode any time to come back.</p>
+            <div id="ml"></div>
+          </div>
+        </section>
+
+      </div><!-- end #room -->
+    </section>
+  </main>
+
+  <!-- 6. FOOTER -->
+  <footer>Two Zones, made for couples who miss each other.</footer>
+
+  <script src="script.js"></script>
+</body>
+</html>
